@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "352902909380",
+    "project_id": "culcom-project",
+    "storage_bucket": "culcom-project.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:352902909380:android:55e7180d0aae41142ca891",
+        "android_client_info": {
+          "package_name": "com.example.culcom_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBcw9uHmFfvw_TEvt0h-z-7zwpPLITe6ZQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

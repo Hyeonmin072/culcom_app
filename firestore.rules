@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // 헬퍼 함수: 사용자 role 가져오기
+    // ==========================================
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    function isAdmin() {
+      return request.auth != null && getUserRole() == 'admin';
+    }
+    
+    function isManager() {
+      return request.auth != null && getUserRole() == 'manager';
+    }
+    
+    function isLeader() {
+      return request.auth != null && getUserRole() == 'leader';
+    }
+    
+    function isAdminOrManager() {
+      return isAdmin() || isManager();
+    }
+    
+    function isAdminOrManagerOrLeader() {
+      return isAdmin() || isManager() || isLeader();
+    }
+
+    // ==========================================
+    // 지점 (branches) 컬렉션 - 공개 읽기 (회원가입 시 필요)
+    // ==========================================
+    // 컬렉션 쿼리와 개별 문서 모두 허용
+    match /branches/{branchId} {
+      // 회원가입 시 지점 목록을 보기 위해 로그인하지 않은 사용자도 읽기 가능
+      allow read: if true;
+      allow write: if isAdminOrManager();
+    }
+    // 컬렉션 전체 쿼리도 허용 (getAllBranches용)
+    match /branches {
+      allow read: if true;
+    }
+
+    // ==========================================
+    // 사용자 (users) 컬렉션
+    // ==========================================
+    match /users/{userId} {
+      // 본인은 읽기/쓰기 가능
+      allow read, write: if request.auth != null &&
+        request.auth.uid == userId;
+      // admin/manager는 모든 사용자 읽기 가능
+      allow read: if isAdminOrManager();
+    }
+
+    // ==========================================
+    // 기본 인증 규칙 (나머지 모든 문서)
+    // ==========================================
+    // 주의: branches는 위에서 이미 처리했으므로 기본 규칙보다 우선순위가 높음
+    match /{document=**} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // ==========================================
+    // 클래스 (classes) 컬렉션
+    // ==========================================
+    match /classes/{classId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && isAdminOrManagerOrLeader();
+      allow update, delete: if request.auth != null &&
+        (isAdminOrManager() ||
+         resource.data.leaderId == request.auth.uid);
+    }
+
+    // ==========================================
+    // 클래스 신청 (classApplications) 컬렉션
+    // ==========================================
+    match /classApplications/{applicationId} {
+      allow create: if request.auth != null &&
+        request.auth.uid == request.resource.data.userId;
+      allow read, update, delete: if request.auth != null &&
+        (isAdminOrManager() ||
+         resource.data.leaderId == request.auth.uid);
+    }
+
+    // ==========================================
+    // 게시글 (posts) 컬렉션
+    // ==========================================
+    match /posts/{postId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update, delete: if request.auth != null &&
+        (isAdminOrManager() ||
+         request.auth.uid == resource.data.authorId);
+    }
+
+    // ==========================================
+    // 댓글 (comments) 컬렉션
+    // ==========================================
+    match /comments/{commentId} {
+      allow create: if request.auth != null;
+      allow read: if request.auth != null;
+      allow update, delete: if request.auth != null &&
+        (isAdminOrManager() ||
+         request.auth.uid == resource.data.authorId);
+    }
+
+    // ==========================================
+    // 채팅방 (chatRooms) 컬렉션
+    // ==========================================
+    match /chatRooms/{roomId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && isAdminOrManagerOrLeader();
+      allow update: if request.auth != null && isAdminOrManagerOrLeader();
+      allow delete: if request.auth != null && isAdminOrManager();
+    }
+
+    // ==========================================
+    // 메시지 (messages) 컬렉션
+    // ==========================================
+    match /messages/{messageId} {
+      allow create: if request.auth != null;
+      allow read: if request.auth != null;
+      // 업데이트: 작성자, admin/manager, 또는 isRead 필드만 업데이트하는 경우 (읽음 처리)
+      allow update: if request.auth != null &&
+        (isAdminOrManager() ||
+         request.auth.uid == resource.data.senderId ||
+         // isRead 필드만 업데이트하는 경우 (메시지를 받은 사람이 읽음 처리)
+         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+          request.resource.data.isRead == true &&
+          resource.data.isRead == false &&
+          request.auth.uid != resource.data.senderId));
+      allow delete: if request.auth != null &&
+        (isAdminOrManager() ||
+         request.auth.uid == resource.data.senderId);
+    }
+
+    // ==========================================
+    // 단어 (words) 컬렉션
+    // ==========================================
+    match /words/{wordId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if request.auth != null &&
+        (isAdminOrManager() ||
+         request.resource.data.leaderId == request.auth.uid);
+    }
+
+    // ==========================================
+    // 출석 체크 (attendance) 컬렉션
+    // ==========================================
+    match /attendance/{attendanceId} {
+      // 읽기: 모든 인증된 사용자 (본인, 리더, 매니저가 출석 현황 확인 가능)
+      allow read: if request.auth != null;
+      
+      // 생성: 본인이 자신의 출석 체크를 생성
+      allow create: if request.auth != null &&
+        request.auth.uid == request.resource.data.userId;
+      
+      // 업데이트: 본인이 자신의 출석 체크를 업데이트
+      allow update: if request.auth != null &&
+        request.auth.uid == resource.data.userId &&
+        request.auth.uid == request.resource.data.userId;
+      
+      // 삭제: admin/manager만
+      allow delete: if request.auth != null && isAdminOrManager();
+    }
+  }
+}
